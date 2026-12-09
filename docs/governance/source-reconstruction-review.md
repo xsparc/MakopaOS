@@ -49,3 +49,13 @@ The checked-in tests create disposable Git repositories and exercise real
 objects and binaries. They never execute the staged fixture. The only added
 Rust binary wraps the existing independent parser and inventory checker; the
 Python producer has its own grammar and committed-object enumeration.
+
+Hosted run [48322894564](https://github.com/xsparc/MakopaOS/actions/runs/48322894564)
+passed all host contracts, all 12 reconstruction tests including Linux staging,
+strict governance and both RustSec audits. The boot portion was blocked by
+HTTP 502/503 responses from the pinned Ubuntu snapshot's Noble indexes.
+Bounded APT retries also failed. Host gates now precede package provisioning so
+this external outage does not hide their results. Exact NASM, OVMF and QEMU
+package pins remain in force; boot/disassembly verification is not claimed for
+this run. Retry when the snapshot service recovers, or separately review a
+replacement reproducible package baseline.
