@@ -73,6 +73,11 @@ jobs:
           cargo +1.97.1 clippy --locked --offline \
             --manifest-path tools/component-admission/Cargo.toml \
             --all-targets -- -D warnings
+          cargo +1.97.1 build --locked --offline \
+            --manifest-path tools/component-admission/Cargo.toml \
+            --bin makopa-source-inventory
+          MAKOPA_SOURCE_CHECKER="$PWD/tools/component-admission/target/debug/makopa-source-inventory" \
+            python3 -m unittest discover -s tests -p test_reconstruct_component_source.py -v
 
       - name: Check project evidence
         run: |

@@ -38,7 +38,9 @@ a capability-oriented runtime with a small, auditable trusted core.
   journal readable only through the supervisor's typed capability;
 - provides a separate offline host precheck for fixed component-admission,
   execution-profile, build-evidence, signature, source-inventory, WIT, and raw
-  Component Model surface contracts without changing the target runtime; and
+  Component Model surface contracts without changing the target runtime;
+- reconstructs an admission manifest's source from committed Git objects into
+  a fresh Linux staging root with independent inventory read-back; and
 - emits deterministic version, handoff, frame-reuse, fault-containment, and
   cooperative-IPC, capability-attenuation, approval-boundary, and effect-journal
   records over the serial console before exiting QEMU.

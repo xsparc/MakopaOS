@@ -696,6 +696,14 @@ remaining acceptance work below must complete before the tool may authorize a
 component. This delivery changes no target dependency, boot path, kernel state,
 QEMU transcript, component execution behavior, release, or project phase.
 
+The autonomous portfolio sweep additionally implements committed-source
+reconstruction on Linux, bounded read-only Git object access, create-once
+descriptor-relative staging and independent Rust inventory read-back. Tests
+cover dirty checkout exclusion, replacement refs, declared inventory mutations,
+unsupported Git entry modes, no-overwrite behavior and checker disagreement.
+Fixture production, semantic comparison and contained compilation remain open;
+OS041A is still in progress and OS041B is not unblocked by this slice alone.
+
 Research refresh (2026-10-07): Rust `1.99.0`, `uefi` `0.41.0`, Wasmtime
 `49.0.2`, and the patched `48.0.5` LTS line are now available. This delivery
 retains the accepted Rust `1.97.1` reproducibility baseline and adds no UEFI or
