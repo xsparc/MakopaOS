@@ -4,7 +4,7 @@ The OS041A host tool is an offline pre-admission checker for the fixed
 profile-zero bundle selected by ADR-0008. It does not boot MakopaOS, compile or
 instantiate a component, contact a network service, or grant workload
 authority. A successful report has `admission_authority: false` until the
-remaining OS041A producer, reconstruction, semantic-comparison, and containment
+remaining OS041A fixture-producer, semantic-comparison, and containment
 work is complete.
 
 ## Implemented feature set
@@ -98,10 +98,68 @@ runtime compiler, or execution engine in the repository.
 
 ## Remaining OS041A work
 
-This checker intentionally does not yet reconstruct a declared tree from
-committed Git objects, produce the pinned `wasm32v1-none` fixture, decode final
+The source-reconstruction tool below now reconstructs declared committed trees.
+The checker intentionally does not yet produce the pinned `wasm32v1-none` fixture, decode final
 component metadata in a contained worker, compare raw, decoded, and supplied
 WIT semantic graphs, run contained compile-only Wasmtime measurements, or
 produce the specified link and disassembly evidence. Those gates remain on the
 OS041A roadmap. Until they pass together, this tool is a deterministic
 pre-admission check rather than authority to ship or execute component bytes.
+
+## Committed source reconstruction
+
+On Linux, build the independent read-back checker and reconstruct a source root
+from an existing manifest and an explicit full commit ID:
+
+```sh
+cargo +1.97.1 build --locked --offline \
+  --manifest-path tools/component-admission/Cargo.toml \
+  --bin makopa-source-inventory
+python3 scripts/reconstruct_component_source.py \
+  --repository . --revision FULL_40_CHARACTER_COMMIT_ID \
+  --manifest source-manifest-v1.txt --output staged-source \
+  --checker tools/component-admission/target/debug/makopa-source-inventory
+```
+
+This consumes the existing ADR-0008 manifest grammar; it does not create or
+sign a manifest. It requires the declared subtree's tree locator to match the
+expected commit, enumerates all committed regular-file leaves, and checks modes,
+lengths and SHA-256 contents before creating output. Symbolic revisions,
+symlinks, gitlinks, non-canonical paths, `.git` path components and extra or
+missing files are rejected. Empty regular files and executable files are
+preserved. The source must already be available in the local Git object store;
+lazy fetch and network protocols are disabled. No checkout filters are used.
+
+The parent uses a trusted Git executable, trusted repository metadata and a
+trusted checker binary. It clears inherited Git configuration and credentials,
+disables replacement objects, and uses bounded read-only plumbing commands.
+Git stdout is capped while reading (64 KiB metadata, declared length for each
+blob); each command has a 10-second deadline and reconstruction has a 60-second
+aggregate deadline. Git errors are categorical. This is not a sandbox for a
+compromised Git or checker executable.
+
+Output requires a stable caller-owned parent and an absent final path. Linux
+directory descriptors, `O_NOFOLLOW`, exclusive creation and explicit modes
+protect every newly staged child. An independently implemented Rust parser and
+inventory checker reads the complete result back before success. Ordinary
+failure removes only the newly owned root; existing output is never removed.
+A killed process can leave an incomplete root, and the command does not claim
+crash durability. Other operating systems fail with
+`unsupported-staging-platform` rather than weakening these semantics.
+
+Only exit 0 means reconstruction and independent read-back succeeded. Reports
+contain no local paths and always say `admission_authority: false`. Staged
+source still needs the signed full-bundle check and every remaining OS041A
+gate; this command never compiles or executes component code.
+
+Run the real Git and staging integration suite after building:
+
+```sh
+MAKOPA_SOURCE_CHECKER="$PWD/tools/component-admission/target/debug/makopa-source-inventory" \
+  python3 -m unittest discover -s tests -p test_reconstruct_component_source.py -v
+```
+
+The suite includes modified/ignored/untracked checkout data, hostile inherited
+Git variables, replacement refs, wrong commit/tree/size/mode/digest, extra
+entries, symlinks/gitlinks, output/time bounds, nested empty files, executable
+modes, existing-output preservation and independent-checker disagreement.

@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "2eb0a6a1edb314bbab03c74227f98c9d3e2119c4",
+  "scanned_at": "2026-12-09",
+  "coverage": [
+    "GitHub inventory/history/issues/CI",
+    "OS041A roadmap and ADR-0008",
+    "source manifest grammar and staged-root verifier",
+    "24 research dispositions and native evidence gate"
+  ],
+  "findings": [
+    {
+      "finding": "OS041A can verify a staged root but cannot construct it from the declared committed objects; the dated governance review is overdue and the full RustSec audit finds RUSTSEC-2026-0620 in transitive curve25519-dalek 5.0.0.",
+      "source_event_date": "2026-12-09",
+      "citations": [
+        "docs/architecture/decisions/0008-versioned-console-component-host-contract.md",
+        "docs/development/component-admission.md",
+        "docs/governance/source-reconstruction-review.md",
+        "https://git-scm.com/docs/git-cat-file"
+      ],
+      "confidence": "high",
+      "relevance": "Checkout influence must be excluded before a trusted fixture build can consume staged source.",
+      "direction_alignment": "Closes the source producer step inside OS041A without skipping OS041B or broadening runtime authority.",
+      "opportunity_or_risk": "Git object IDs are locators; full SHA-256 inventory and independent read-back remain necessary.",
+      "engineering_cost": "Bounded read-only object reconstruction, Linux no-follow staging, independent Rust executable and real Git/process regressions.",
+      "disposition": "implement",
+      "roadmap_delta": "Add committed-source reconstruction; retain fixture production, semantic comparison and contained compilation as open gates.",
+      "verification_needed": "Dirty checkout exclusion, replacements, metadata mutations, modes and bounds, new-root preservation, independent checker disagreement, all existing native gates."
+    }
+  ],
+  "overall_recommendation": "Repair the audited curve25519-dalek dependency to 5.1.0, deliver source reconstruction, and renew reviewed decision evidence while preserving direct verifier and toolchain pins.",
+  "evidence_gaps": [
+    "Local Linux staging and pinned UEFI/QEMU tools unavailable; complete gates run on hosted Linux.",
+    "No component compile, execution, target integration or admission-authority claim."
+  ]
+}

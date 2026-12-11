@@ -25,20 +25,6 @@ jobs:
           lfs: false
           submodules: false
 
-      - name: Install pinned system packages
-        run: |
-          sudo apt-get \
-            -o Dir::Etc::sourcelist="$GITHUB_WORKSPACE/ci/ubuntu-snapshot.sources" \
-            -o Dir::Etc::sourceparts=- \
-            update
-          sudo apt-get \
-            -o Dir::Etc::sourcelist="$GITHUB_WORKSPACE/ci/ubuntu-snapshot.sources" \
-            -o Dir::Etc::sourceparts=- \
-            install --no-install-recommends --yes \
-            nasm=2.16.01-1build1 \
-            ovmf=2024.02-2ubuntu0.9 \
-            qemu-system-x86=1:8.2.2+ds-0ubuntu1.18
-
       - name: Install pinned Rust targets
         run: |
           rustup toolchain install 1.97.1 \
@@ -73,11 +59,37 @@ jobs:
           cargo +1.97.1 clippy --locked --offline \
             --manifest-path tools/component-admission/Cargo.toml \
             --all-targets -- -D warnings
+          cargo +1.97.1 build --locked --offline \
+            --manifest-path tools/component-admission/Cargo.toml \
+            --bin makopa-source-inventory
+          MAKOPA_SOURCE_CHECKER="$PWD/tools/component-admission/target/debug/makopa-source-inventory" \
+            python3 -m unittest discover -s tests -p test_reconstruct_component_source.py -v
 
       - name: Check project evidence
         run: |
           python3 scripts/check_project_evidence.py
           python3 scripts/check_project_evidence.py --as-of "$(date -u +%F)" --strict
+
+      - name: Audit locked Rust dependencies
+        run: |
+          cargo +1.97.1 install cargo-audit --version 0.22.2 --locked
+          cargo +1.97.1 audit --deny warnings
+          cargo +1.97.1 audit --deny warnings \
+            --file tools/component-admission/Cargo.lock
+
+      - name: Install pinned system packages
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any \
+            -o Dir::Etc::sourcelist="$GITHUB_WORKSPACE/ci/ubuntu-snapshot.sources" \
+            -o Dir::Etc::sourceparts=- \
+            update
+          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any \
+            -o Dir::Etc::sourcelist="$GITHUB_WORKSPACE/ci/ubuntu-snapshot.sources" \
+            -o Dir::Etc::sourceparts=- \
+            install --no-install-recommends --yes \
+            nasm=2.16.01-1build1 \
+            ovmf=2024.02-2ubuntu0.9 \
+            qemu-system-x86=1:8.2.2+ds-0ubuntu1.18
 
       - name: Assemble with warnings denied
         run: nasm -Wall -Werror -f bin -o boot.bin boot.asm
@@ -109,10 +121,3 @@ jobs:
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd \
             --esp build/esp
-
-      - name: Audit locked Rust dependencies
-        run: |
-          cargo +1.97.1 install cargo-audit --version 0.22.2 --locked
-          cargo +1.97.1 audit --deny warnings
-          cargo +1.97.1 audit --deny warnings \
-            --file tools/component-admission/Cargo.lock

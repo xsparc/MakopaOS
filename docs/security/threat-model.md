@@ -241,12 +241,19 @@ WIT bytes, independent final-component validation under the selected feature
 mask, and the raw top-level console-only names and kinds. Its stable report
 states `admission_authority: false`.
 
-The current code does not reconstruct source from committed Git objects,
-produce or sign a fixture, decode the final semantic graph, compare raw,
+The Linux source-reconstruction parent now reads committed Git objects at an
+explicit expected commit and performs independent staged-root read-back. It
+trusts the selected Git and checker executables, repository metadata, input
+manifest and stable output parent. It does not sandbox compromised host tools.
+Other platforms fail closed for staging. It copies no checkout or `.git` data,
+uses no checkout filters and disables lazy fetch and replacement refs.
+
+The current code does not produce or sign a fixture, decode the final semantic graph, compare raw,
 decoded, and supplied-WIT interfaces, contain a decoder or compiler worker,
 compile with Wasmtime, or provide link and disassembly provenance. It never
-instantiates or executes a component. A staged-root check alone cannot exclude
-working-tree influence in the producer, and matching raw names alone cannot
+instantiates or executes a component. The standalone staged-root checker still
+does not establish how arbitrary callers produced a root; use reconstruction
+for the committed-object guarantee. Matching raw names alone cannot
 prove matching function and type semantics. Those limitations keep OS041A in
 progress and prevent this precheck from authorizing target integration or
 execution.
