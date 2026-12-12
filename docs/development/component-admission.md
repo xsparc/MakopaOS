@@ -163,3 +163,18 @@ The suite includes modified/ignored/untracked checkout data, hostile inherited
 Git variables, replacement refs, wrong commit/tree/size/mode/digest, extra
 entries, symlinks/gitlinks, output/time bounds, nested empty files, executable
 modes, existing-output preservation and independent-checker disagreement.
+
+## Produce an unsigned source inventory
+
+```sh
+python scripts/create_source_manifest.py --repository . --revision "$(git rev-parse HEAD)" --subtree crates/boot-contract/src --output review.manifest
+```
+
+The producer reads committed Git blobs with replacement objects and lazy
+fetching disabled. It sorts paths, records executable modes and SHA-256 digests,
+and round-trips the canonical bytes through the existing parser before exclusive
+creation. The output must be new. On I/O failure discard any partial output.
+The repository and selected revision must be trusted separately. The fixed
+repository label does not authenticate a clone. Review this unsigned candidate
+against an independently selected revision and trusted signed evidence before
+admission. Producing a manifest never grants execution or signature authority.

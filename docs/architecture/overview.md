@@ -172,3 +172,9 @@ vendor. Protocol and runtime adoption remains milestone-gated and replaceable.
 - [SLSA 1.2 specification](https://slsa.dev/spec/v1.2/)
 - [GitHub artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)
 - [OpenSSF Scorecard](https://github.com/ossf/scorecard)
+
+### Unsigned component inventory production
+
+The OS041A producer shares the bounded committed-tree reader with reconstruction.
+Only reconstruction compares to an externally provided manifest. The producer
+has no signing or staging authority. See the [operator workflow](../development/component-admission.md#produce-an-unsigned-source-inventory).

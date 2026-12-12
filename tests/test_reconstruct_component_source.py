@@ -91,6 +91,54 @@ class ReconstructionTests(unittest.TestCase):
             self.repository, revision or self.revision, manifest or self.manifest
         )
 
+    def test_producer_ignores_dirty_files_and_roundtrips_executable_and_empty(self):
+        (self.fixture / "run.sh").unlink()
+        (self.fixture / "main.rs").write_bytes(b"private")
+        (self.fixture / "extra").write_bytes(b"untracked")
+        data = source.create_manifest(
+            self.repository, self.revision, self.manifest.subtree
+        )
+        self.assertEqual(data, self.manifest_bytes)
+        self.assertEqual(self.reconstruct(source.parse_manifest(data))[-1], b"")
+
+    def test_producer_rejects_symbolic_revision_unsafe_path_and_oversize(self):
+        for rev, path in (
+            ("HEAD", self.manifest.subtree),
+            (self.revision, "../escape"),
+            (self.revision, "fixtures/console-component/main.rs"),
+        ):
+            with self.subTest(path=path), self.assertRaises(source.Rejection):
+                source.create_manifest(self.repository, rev, path)
+        with (
+            mock.patch.object(source, "MAX_TOTAL", 1),
+            self.assertRaises(source.Rejection),
+        ):
+            source.create_manifest(
+                self.repository, self.revision, self.manifest.subtree
+            )
+
+    def test_manifest_cli_preserves_existing_file(self):
+        output = self.root / "manifest"
+        args = [
+            sys.executable,
+            str(SCRIPT.with_name("create_source_manifest.py")),
+            "--repository",
+            str(self.repository),
+            "--revision",
+            self.revision,
+            "--subtree",
+            self.manifest.subtree,
+            "--output",
+            str(output),
+        ]
+        subprocess.run(args, check=True, timeout=20)
+        self.assertEqual(output.read_bytes(), self.manifest_bytes)
+        output.write_bytes(b"keep")
+        result = subprocess.run(args, check=False, timeout=20, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(output.read_bytes(), b"keep")
+        self.assertEqual(result.stderr.strip(), b"io")
+
     def test_exact_committed_bytes_ignore_checkout_and_git_environment(self):
         (self.fixture / "main.rs").write_bytes(
             b"modified checkout must not enter staging"
