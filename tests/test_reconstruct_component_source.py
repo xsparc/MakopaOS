@@ -251,6 +251,51 @@ class ReconstructionTests(unittest.TestCase):
                     cwd=self.root,
                 )
 
+    def test_snapshot_binds_provenance_as_well_as_blob_digests(self):
+        path = self.root / "manifest"
+        path.write_bytes(self.manifest_bytes)
+        raw = source.checked_snapshot(path, self.manifest)
+        for changed in (
+            raw.replace(b"fixtures/console-component", b"fixtures/other"),
+            raw.replace(self.manifest.tree.encode(), b"1" * 40),
+        ):
+            path.write_bytes(changed)
+            self.assertEqual(
+                source.parse_manifest(changed).entries, self.manifest.entries
+            )
+            with self.assertRaisesRegex(source.Rejection, "manifest-changed"):
+                source.checked_snapshot(path, self.manifest)
+        self.assertEqual(raw, self.manifest_bytes)
+        with self.assertRaises(source.Rejection):
+            source.checked_snapshot(self.root, self.manifest)
+
+    def test_linux_checker_reads_private_snapshot_after_caller_path_changes(self):
+        from unittest.mock import patch
+
+        checker = self.checker()
+        path = self.root / "manifest.txt"
+        path.write_bytes(self.manifest_bytes)
+        output = self.root / "verified"
+        original = source.bounded_process
+        contents = self.reconstruct()
+        snapshots = []
+
+        def change_path(command, **kwargs):
+            path.write_bytes(b"replaced")
+            snapshot = Path(command[command.index("--manifest") + 1])
+            self.assertNotEqual(snapshot, path)
+            self.assertEqual(snapshot.read_bytes(), self.manifest_bytes)
+            self.assertEqual(snapshot.parent.stat().st_mode & 0o077, 0)
+            snapshots.append(snapshot)
+            return original(command, **kwargs)
+
+        with patch.object(source, "bounded_process", side_effect=change_path):
+            source.stage_and_verify(output, path, self.manifest, contents, checker)
+        self.assertEqual(len(snapshots), 1)
+        self.assertFalse(snapshots[0].parent.exists())
+        self.assertEqual(path.read_bytes(), b"replaced")
+        self.assertEqual((output / "main.rs").read_bytes(), contents[0])
+
     def checker(self):
         if sys.platform != "linux":
             self.skipTest(
@@ -315,15 +360,23 @@ class ReconstructionTests(unittest.TestCase):
     def test_linux_checker_disagreement_rolls_back(self):
         checker = self.checker()
         manifest_path = self.root / "manifest.txt"
-        manifest_path.write_bytes(
-            self.manifest_bytes.replace(
-                self.manifest.entries[0].digest.encode(), b"0" * 64
-            )
-        )
+        manifest_path.write_bytes(self.manifest_bytes)
+        from unittest.mock import patch
+
+        original = source.bounded_process
+
+        def corrupt_staged_file(command, **kwargs):
+            (output / "main.rs").write_bytes(b"changed")
+            return original(command, **kwargs)
+
         output = self.root / "staged"
-        with self.assertRaises(source.Rejection):
+        contents = self.reconstruct()
+        with (
+            patch.object(source, "bounded_process", side_effect=corrupt_staged_file),
+            self.assertRaises(source.Rejection),
+        ):
             source.stage_and_verify(
-                output, manifest_path, self.manifest, self.reconstruct(), checker
+                output, manifest_path, self.manifest, contents, checker
             )
         self.assertFalse(output.exists())
         self.assertEqual(

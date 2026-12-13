@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -274,6 +275,20 @@ def reconstruct(
     return tuple(result)
 
 
+def read_manifest_bytes(path: Path) -> bytes:
+    require(stat.S_ISREG(path.lstat().st_mode), "manifest-type")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags | getattr(os, "O_BINARY", 0)), "rb") as stream:
+        require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), "manifest-type")
+        return stream.read(MAX_MANIFEST + 1)
+
+
+def checked_snapshot(path: Path, expected: Manifest) -> bytes:
+    raw = read_manifest_bytes(path)
+    require(parse_manifest(raw) == expected, "manifest-changed")
+    return raw
+
+
 def stage_and_verify(
     output: Path,
     manifest_path: Path,
@@ -287,6 +302,7 @@ def stage_and_verify(
         and os.open in os.supports_dir_fd,
         "unsupported-staging-platform",
     )
+    raw = checked_snapshot(manifest_path, manifest)
     require(len(contents) == len(manifest.entries), "inventory")
     # The caller owns a stable parent; each child walk is descriptor-relative and no-follow.
     parent = output.parent.resolve(strict=True)
@@ -340,19 +356,25 @@ def stage_and_verify(
         finally:
             os.close(root_fd)
         # Reuse the independently implemented Rust grammar and inventory checker.
-        report = bounded_process(
-            [
-                str(checker.resolve(strict=True)),
-                "--manifest",
-                str(manifest_path.resolve(strict=True)),
-                "--source-root",
-                str(output),
-            ],
-            limit=1024,
-            timeout=10,
-            environment=clean_environment(),
-            cwd=parent,
-        )
+        # Do not let a second lookup of the caller's path select different
+        # provenance for the independent Rust read-back.
+        with tempfile.TemporaryDirectory(dir=parent) as private:
+            snapshot = Path(private) / "manifest"
+            with snapshot.open("xb") as stream:
+                stream.write(raw)
+            report = bounded_process(
+                [
+                    str(checker.resolve(strict=True)),
+                    "--manifest",
+                    str(snapshot),
+                    "--source-root",
+                    str(output),
+                ],
+                limit=1024,
+                timeout=10,
+                environment=clean_environment(),
+                cwd=parent,
+            )
         require(
             report
             == b'{"schema_version":1,"scope":"os041a-source-inventory-v1","status":"pass","admission_authority":false}\n',
@@ -385,9 +407,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         require(sys.platform == "linux", "unsupported-staging-platform")
-        require(stat.S_ISREG(args.manifest.lstat().st_mode), "manifest-type")
-        with args.manifest.open("rb") as file:
-            manifest = parse_manifest(file.read(MAX_MANIFEST + 1))
+        manifest = parse_manifest(read_manifest_bytes(args.manifest))
         contents = reconstruct(args.repository, args.revision, manifest)
         stage_and_verify(args.output, args.manifest, manifest, contents, args.checker)
         print(

@@ -163,3 +163,14 @@ The suite includes modified/ignored/untracked checkout data, hostile inherited
 Git variables, replacement refs, wrong commit/tree/size/mode/digest, extra
 entries, symlinks/gitlinks, output/time bounds, nested empty files, executable
 modes, existing-output preservation and independent-checker disagreement.
+
+### Manifest binding during reconstruction
+
+The Linux helper opens a regular file without following a final symlink.
+Before staging it rechecks the full parsed manifest, including the tree ID
+and subtree. A mismatch returns `manifest-changed`. The independent checker
+reads those bytes from a private temporary directory alongside the output.
+Later replacement of the input path cannot change the checker input.
+Keep the parent directory stable and trusted. Ordinary exits clean up the
+snapshot. A forced termination can leave temporary files for manual review.
+This check confers no execution or signing authority.

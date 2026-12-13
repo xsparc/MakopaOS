@@ -59,3 +59,8 @@ this external outage does not hide their results. Exact NASM, OVMF and QEMU
 package pins remain in force; boot/disassembly verification is not claimed for
 this run. Retry when the snapshot service recovers, or separately review a
 replacement reproducible package baseline.
+
+The checker input now binds the selected tree and subtree with the file
+entries. Tests change only provenance, replace the input at checker launch
+and corrupt a staged file before the Rust read-back. The latter two run in
+the Linux lane with the actual checker binary.
