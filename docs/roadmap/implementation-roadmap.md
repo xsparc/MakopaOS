@@ -701,7 +701,8 @@ reconstruction on Linux, bounded read-only Git object access, create-once
 descriptor-relative staging and independent Rust inventory read-back. Tests
 cover dirty checkout exclusion, replacement refs, declared inventory mutations,
 unsupported Git entry modes, no-overwrite behavior and checker disagreement.
-Fixture production, semantic comparison and contained compilation remain open;
+Unsigned inventory production now covers canonical manifest creation directly
+from an explicit commit. Fixture production, semantic comparison and contained compilation remain open;
 OS041A is still in progress and OS041B is not unblocked by this slice alone.
 
 Research refresh (2026-10-07): Rust `1.99.0`, `uefi` `0.41.0`, Wasmtime
