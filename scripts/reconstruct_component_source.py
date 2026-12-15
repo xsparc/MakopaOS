@@ -196,6 +196,29 @@ def clean_environment() -> dict[str, str]:
 def reconstruct(
     repository: Path, revision: str, manifest: Manifest
 ) -> tuple[bytes, ...]:
+    return _committed_tree(repository, revision, manifest.subtree, manifest)[1]
+
+
+def create_manifest(repository: Path, revision: str, subtree: str) -> bytes:
+    """Produce unsigned review input from a committed subtree."""
+    manifest, _ = _committed_tree(repository, revision, subtree, None)
+    lines = [
+        "schema=makopa-source-manifest-v1",
+        "repository=git+https://github.com/xsparc/MakopaOS",
+        f"tree-path={subtree}",
+        f"git-tree-sha1={manifest.tree}",
+        f"file-count={len(manifest.entries)}",
+        *(f"{e.mode} {e.length} {e.digest} {e.path}" for e in manifest.entries),
+    ]
+    data = ("\n".join(lines) + "\n").encode("ascii")
+    require(parse_manifest(data) == manifest, "roundtrip")
+    return data
+
+
+def _committed_tree(
+    repository: Path, revision: str, subtree: str, expected: Manifest | None
+) -> tuple[Manifest, tuple[bytes, ...]]:
+    valid_path(subtree)
     require(HEX40.fullmatch(revision) is not None, "revision")
     git = shutil.which("git")
     require(git is not None, "git-unavailable")
@@ -227,15 +250,18 @@ def reconstruct(
         "object-format",
     )
     require(command("cat-file", "-t", revision, limit=32) == b"commit\n", "revision")
-    tree = command(
-        "rev-parse", "--verify", revision + ":" + manifest.subtree, limit=64
-    ).strip()
-    require(tree == manifest.tree.encode("ascii"), "tree")
-    require(command("cat-file", "-t", manifest.tree, limit=32) == b"tree\n", "tree")
-    listing = command("ls-tree", "-r", "-z", "-l", "--full-tree", manifest.tree)
+    tree = command("rev-parse", "--verify", revision + ":" + subtree, limit=64).strip()
+    require(re.fullmatch(rb"[0-9a-f]{40}", tree) is not None, "tree")
+    tree_id = tree.decode("ascii")
+    if expected is not None:
+        require(tree_id == expected.tree, "tree")
+    require(command("cat-file", "-t", tree_id, limit=32) == b"tree\n", "tree")
+    listing = command("ls-tree", "-r", "-z", "-l", "--full-tree", tree_id)
     require(listing.endswith(b"\0"), "inventory")
     records = listing[:-1].split(b"\0")
-    require(len(records) == len(manifest.entries), "inventory")
+    require(1 <= len(records) <= MAX_FILES, "inventory")
+    if expected is not None:
+        require(len(records) == len(expected.entries), "inventory")
     actual: dict[str, tuple[str, int, str]] = {}
     for record in records:
         try:
@@ -259,19 +285,26 @@ def reconstruct(
             "inventory",
         )
         actual[path] = (mode, int(size), oid)
-    require(sorted(actual) == [entry.path for entry in manifest.entries], "inventory")
-    result: list[bytes] = []
-    for entry in manifest.entries:
-        mode, size, oid = actual[entry.path]
-        require((mode, size) == (entry.mode, entry.length), "inventory")
-        content = command("cat-file", "blob", oid, limit=entry.length)
+    require(sum(size for _, size, _ in actual.values()) <= MAX_TOTAL, "size")
+    if expected is not None:
         require(
-            len(content) == entry.length
-            and hashlib.sha256(content).hexdigest() == entry.digest,
-            "digest",
+            sorted(actual) == [entry.path for entry in expected.entries], "inventory"
         )
+    result: list[bytes] = []
+    entries: list[Entry] = []
+    for index, path in enumerate(sorted(actual)):
+        mode, size, oid = actual[path]
+        if expected is not None:
+            entry = expected.entries[index]
+            require((mode, size) == (entry.mode, entry.length), "inventory")
+        content = command("cat-file", "blob", oid, limit=size)
+        require(len(content) == size, "size")
+        digest = hashlib.sha256(content).hexdigest()
+        if expected is not None:
+            require(digest == expected.entries[index].digest, "digest")
+        entries.append(Entry(mode, size, digest, path))
         result.append(content)
-    return tuple(result)
+    return Manifest(subtree, tree_id, tuple(entries)), tuple(result)
 
 
 def stage_and_verify(
