@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -141,11 +142,12 @@ def bounded_process(
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
     ) as process:
-        assert process.stdout is not None
+        stdout = process.stdout
+        assert stdout is not None
 
         def read() -> None:
             try:
-                result.append(process.stdout.read(limit + 1))
+                result.append(stdout.read(limit + 1))
             except OSError as error:
                 failure.append(error)
 
@@ -266,7 +268,7 @@ def _committed_tree(
     for record in records:
         try:
             header, raw_path = record.split(b"\t", 1)
-            mode, kind, oid, size = header.decode("ascii").split()
+            mode, kind, oid, size_text = header.decode("ascii").split()
             path = raw_path.decode("ascii")
         except (ValueError, UnicodeError) as error:
             raise Rejection("inventory") from error
@@ -278,13 +280,13 @@ def _committed_tree(
             "object-type",
         )
         require(
-            len(size) <= 6
-            and DECIMAL.fullmatch(size) is not None
-            and int(size) <= MAX_FILE
+            len(size_text) <= 6
+            and DECIMAL.fullmatch(size_text) is not None
+            and int(size_text) <= MAX_FILE
             and path not in actual,
             "inventory",
         )
-        actual[path] = (mode, int(size), oid)
+        actual[path] = (mode, int(size_text), oid)
     require(sum(size for _, size, _ in actual.values()) <= MAX_TOTAL, "size")
     if expected is not None:
         require(
@@ -307,6 +309,20 @@ def _committed_tree(
     return Manifest(subtree, tree_id, tuple(entries)), tuple(result)
 
 
+def read_manifest_bytes(path: Path) -> bytes:
+    require(stat.S_ISREG(path.lstat().st_mode), "manifest-type")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags | getattr(os, "O_BINARY", 0)), "rb") as stream:
+        require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), "manifest-type")
+        return stream.read(MAX_MANIFEST + 1)
+
+
+def checked_snapshot(path: Path, expected: Manifest) -> bytes:
+    raw = read_manifest_bytes(path)
+    require(parse_manifest(raw) == expected, "manifest-changed")
+    return raw
+
+
 def stage_and_verify(
     output: Path,
     manifest_path: Path,
@@ -320,6 +336,7 @@ def stage_and_verify(
         and os.open in os.supports_dir_fd,
         "unsupported-staging-platform",
     )
+    raw = checked_snapshot(manifest_path, manifest)
     require(len(contents) == len(manifest.entries), "inventory")
     # The caller owns a stable parent; each child walk is descriptor-relative and no-follow.
     parent = output.parent.resolve(strict=True)
@@ -373,19 +390,25 @@ def stage_and_verify(
         finally:
             os.close(root_fd)
         # Reuse the independently implemented Rust grammar and inventory checker.
-        report = bounded_process(
-            [
-                str(checker.resolve(strict=True)),
-                "--manifest",
-                str(manifest_path.resolve(strict=True)),
-                "--source-root",
-                str(output),
-            ],
-            limit=1024,
-            timeout=10,
-            environment=clean_environment(),
-            cwd=parent,
-        )
+        # Do not let a second lookup of the caller's path select different
+        # provenance for the independent Rust read-back.
+        with tempfile.TemporaryDirectory(dir=parent) as private:
+            snapshot = Path(private) / "manifest"
+            with snapshot.open("xb") as stream:
+                stream.write(raw)
+            report = bounded_process(
+                [
+                    str(checker.resolve(strict=True)),
+                    "--manifest",
+                    str(snapshot),
+                    "--source-root",
+                    str(output),
+                ],
+                limit=1024,
+                timeout=10,
+                environment=clean_environment(),
+                cwd=parent,
+            )
         require(
             report
             == b'{"schema_version":1,"scope":"os041a-source-inventory-v1","status":"pass","admission_authority":false}\n',
@@ -418,9 +441,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         require(sys.platform == "linux", "unsupported-staging-platform")
-        require(stat.S_ISREG(args.manifest.lstat().st_mode), "manifest-type")
-        with args.manifest.open("rb") as file:
-            manifest = parse_manifest(file.read(MAX_MANIFEST + 1))
+        manifest = parse_manifest(read_manifest_bytes(args.manifest))
         contents = reconstruct(args.repository, args.revision, manifest)
         stage_and_verify(args.output, args.manifest, manifest, contents, args.checker)
         print(

@@ -178,3 +178,14 @@ The repository and selected revision must be trusted separately. The fixed
 repository label does not authenticate a clone. Review this unsigned candidate
 against an independently selected revision and trusted signed evidence before
 admission. Producing a manifest never grants execution or signature authority.
+
+### Manifest binding during reconstruction
+
+The Linux helper opens a regular file without following a final symlink.
+Before staging it rechecks the full parsed manifest, including the tree ID
+and subtree. A mismatch returns `manifest-changed`. The independent checker
+reads those bytes from a private temporary directory alongside the output.
+Later replacement of the input path cannot change the checker input.
+Keep the parent directory stable and trusted. Ordinary exits clean up the
+snapshot. A forced termination can leave temporary files for manual review.
+This check confers no execution or signing authority.
