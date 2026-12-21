@@ -117,6 +117,35 @@ class ReconstructionTests(unittest.TestCase):
                 self.repository, self.revision, self.manifest.subtree
             )
 
+    def test_manifest_publication_failure_and_retry(self):
+        output = self.root / "candidate"
+        for action in ("fsync", "link"):
+            with (
+                self.subTest(action=action),
+                mock.patch.object(source.os, action, side_effect=OSError("injected")),
+                self.assertRaises(OSError),
+            ):
+                source.publish_manifest(output, self.manifest_bytes)
+            self.assertFalse(output.exists())
+            self.assertEqual(list(self.root.glob(".inventory-*")), [])
+        source.publish_manifest(output, self.manifest_bytes)
+        self.assertEqual(output.read_bytes(), self.manifest_bytes)
+
+    def test_manifest_published_only_after_sync_preserves_racing_file(self):
+        output = self.root / "candidate"
+
+        def concurrent_writer(_descriptor):
+            self.assertFalse(output.exists())
+            output.write_bytes(b"existing")
+
+        with (
+            mock.patch.object(source.os, "fsync", concurrent_writer),
+            self.assertRaises(FileExistsError),
+        ):
+            source.publish_manifest(output, self.manifest_bytes)
+        self.assertEqual(output.read_bytes(), b"existing")
+        self.assertEqual(list(self.root.glob(".inventory-*")), [])
+
     def test_manifest_cli_preserves_existing_file(self):
         output = self.root / "manifest"
         args = [
