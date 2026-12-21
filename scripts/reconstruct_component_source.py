@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -307,6 +308,26 @@ def _committed_tree(
         entries.append(Entry(mode, size, digest, path))
         result.append(content)
     return Manifest(subtree, tree_id, tuple(entries)), tuple(result)
+
+
+def publish_manifest(path: Path, data: bytes) -> None:
+    """Publish already validated inventory bytes in a trusted, stable directory."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=path.parent, prefix=".inventory-", delete=False
+        ) as pending:
+            temporary = pending.name
+            pending.write(data)
+            pending.flush()
+            os.fsync(pending.fileno())
+        # Exclusive installation keeps a concurrent producer's result intact.
+        os.link(temporary, path)
+    finally:
+        # A cleanup error cannot reverse a successful publication.
+        if temporary is not None:
+            with suppress(OSError):
+                os.unlink(temporary)
 
 
 def read_manifest_bytes(path: Path) -> bytes:
