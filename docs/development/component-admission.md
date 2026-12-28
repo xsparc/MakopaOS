@@ -173,7 +173,12 @@ python scripts/create_source_manifest.py --repository . --revision "$(git rev-pa
 The producer reads committed Git blobs with replacement objects and lazy
 fetching disabled. It sorts paths, records executable modes and SHA-256 digests,
 and round-trips the canonical bytes through the existing parser before exclusive
-creation. The output must be new. On I/O failure discard any partial output.
+creation. The output must be new. Use a stable, trusted directory supporting hard links.
+The producer syncs a private same-directory temporary file before creating
+the final name exclusively. An existing name always wins. A sync or link
+failure leaves no partial manifest at the requested name. An interrupted run
+or failed cleanup can leave an .inventory- file. Inspect leftovers separately.
+This does not guarantee directory durability across power loss.
 The repository and selected revision must be trusted separately. The fixed
 repository label does not authenticate a clone. Review this unsigned candidate
 against an independently selected revision and trusted signed evidence before

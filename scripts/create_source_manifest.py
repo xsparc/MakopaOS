@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from reconstruct_component_source import Rejection, create_manifest
+from reconstruct_component_source import Rejection, create_manifest, publish_manifest
 
 
 def main() -> int:
@@ -18,8 +18,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         data = create_manifest(args.repository, args.revision, args.subtree)
-        with args.output.open("xb") as output:
-            output.write(data)
+        publish_manifest(args.output, data)
     except (OSError, Rejection) as error:
         print(str(error) if isinstance(error, Rejection) else "io", file=sys.stderr)
         return 2
