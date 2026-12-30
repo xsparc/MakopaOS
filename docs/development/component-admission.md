@@ -194,3 +194,13 @@ Later replacement of the input path cannot change the checker input.
 Keep the parent directory stable and trusted. Ordinary exits clean up the
 snapshot. A forced termination can leave temporary files for manual review.
 This check confers no execution or signing authority.
+
+### Reviewing a component update
+
+Run `python scripts/compare_source_manifests.py old.manifest new.manifest`
+on two unsigned local inventories of the same subtree. JSON reports the
+declared tree change separately from sorted file changes. Content and
+executable mode can both change on one path. Exit 0 means identical
+inventories, 1 means differences and 2 means invalid or incomparable input.
+No Git lookup or staging occurs. This comparison cannot establish that a
+declared tree contains those entries or authorize component admission.
