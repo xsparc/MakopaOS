@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -55,6 +56,54 @@ class ReconstructionTests(unittest.TestCase):
             check=True,
         )
         return result.stdout
+
+    def test_compare_inventories_without_materializing(self):
+        left, right = self.root / "before", self.root / "after"
+        left.write_bytes(self.manifest_bytes)
+
+        def compare(data, code):
+            right.write_bytes(data)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT.with_name("compare_source_manifests.py")),
+                    str(left),
+                    str(right),
+                ],
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertEqual(left.read_bytes(), self.manifest_bytes)
+            self.assertEqual(right.read_bytes(), data)
+            return result.stdout
+
+        self.assertEqual(
+            json.loads(compare(self.manifest_bytes, 0)),
+            {"changes": {}, "tree_changed": False},
+        )
+        (self.fixture / "z/empty.txt").unlink()
+        (self.fixture / "extra").write_bytes(b"new")
+        (self.fixture / "main.rs").write_bytes(b"changed")
+        self.git("add", ".")
+        self.git("update-index", "--chmod=-x", "fixtures/console-component/run.sh")
+        self.git("update-index", "--chmod=+x", "fixtures/console-component/main.rs")
+        self.git("commit", "--quiet", "-m", "changed")
+        new = self.make_manifest()
+        self.assertEqual(
+            json.loads(compare(new, 1)),
+            {
+                "tree_changed": True,
+                "changes": {
+                    "extra": ["added"],
+                    "main.rs": ["content", "100644->100755"],
+                    "run.sh": ["100755->100644"],
+                    "z/empty.txt": ["removed"],
+                },
+            },
+        )
+        self.assertEqual(compare(new[:-1], 2), b"")
+        self.assertEqual(compare(new.replace(b"console-component", b"other"), 2), b"")
 
     def make_manifest(self):
         tree = self.git("rev-parse", "HEAD:fixtures/console-component").decode().strip()
